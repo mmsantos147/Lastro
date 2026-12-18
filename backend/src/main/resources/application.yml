@@ -56,6 +56,9 @@ lastro:
     sgs-base-url: https://api.bcb.gov.br
     # Quotes and indicators refresh (B3 time zone): after the close and in the morning, when SGS publishes CDI
     refresh-cron: "0 0 9,21 * * *"
+  notifications:
+    # Optional Discord webhook (secret: its path is the token). Empty = notifications off.
+    discord-webhook-url: ${LASTRO_DISCORD_WEBHOOK_URL:}
   bootstrap-admin:
     username: ${LASTRO_ADMIN_USERNAME:}
     password: ${LASTRO_ADMIN_PASSWORD:}

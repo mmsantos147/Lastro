@@ -22,9 +22,12 @@ public class AnalysisService {
 
     private final AnalysisRepository analyses;
     private final ContributionSuggestionRepository suggestions;
+    private final Notifier notifier;
     private final Clock clock;
 
-    AnalysisService(AnalysisRepository analyses, ContributionSuggestionRepository suggestions, Clock clock) {
+    AnalysisService(AnalysisRepository analyses, ContributionSuggestionRepository suggestions, Notifier notifier,
+            Clock clock) {
+        this.notifier = notifier;
         this.analyses = analyses;
         this.suggestions = suggestions;
         this.clock = clock;
@@ -52,6 +55,8 @@ public class AnalysisService {
             }
         }
         var saved = analyses.save(new Analysis(null, userId, now, title, amount, text, linked));
+        var notification = new Notification.AnalysisSaved(saved.id(), saved.title(), saved.amount(), linked != null);
+        AfterCommit.run(() -> notifier.notify(notification));
         return new SavedAnalysis(saved, Optional.ofNullable(warning));
     }
 

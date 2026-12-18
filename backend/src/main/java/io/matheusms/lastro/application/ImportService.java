@@ -38,6 +38,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -74,12 +75,14 @@ public class ImportService {
     private final PortfolioLoader loader;
     private final PositionService positions;
     private final EntryValidator validator;
+    private final Notifier notifier;
     private final Clock clock;
 
     ImportService(List<StatementReader> readers, AssetRepository assets, InstitutionRepository institutions,
             TradeRepository trades, DistributionRepository distributions, CorporateActionRepository corporateActions,
             ImportBatchRepository batches, FixedIncomeTermsRepository fixedIncomeTerms, PortfolioLoader loader,
-            PositionService positions, EntryValidator validator, Clock clock) {
+            PositionService positions, EntryValidator validator, Notifier notifier, Clock clock) {
+        this.notifier = notifier;
         this.fixedIncomeTerms = fixedIncomeTerms;
         this.readers = readers.stream().collect(Collectors.toMap(StatementReader::source, Function.identity()));
         this.assets = assets;
@@ -101,6 +104,23 @@ public class ImportService {
      */
     @Transactional
     public ImportResult importFile(Long userId, EntrySource source, Long institutionId, String fileName,
+            byte[] content) {
+        var start = Instant.now(clock);
+        try {
+            var result = doImport(userId, source, institutionId, fileName, content);
+            var completed = new Notification.ImportCompleted(source, fileName, result.batch().status(),
+                    result.trades() + result.distributions() + result.corporateActions(), result.duplicates(),
+                    result.issues().size(), Duration.between(start, Instant.now(clock)));
+            AfterCommit.run(() -> notifier.notify(completed));
+            return result;
+        } catch (RuntimeException exception) {
+            // The transaction rolls back: nothing was imported, so the failure is reported right away
+            notifier.notify(new Notification.ImportFailed(source, fileName, exception.getMessage()));
+            throw exception;
+        }
+    }
+
+    private ImportResult doImport(Long userId, EntrySource source, Long institutionId, String fileName,
             byte[] content) {
         var reader = readers.get(source);
         if (reader == null) {

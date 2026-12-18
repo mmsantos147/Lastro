@@ -46,6 +46,7 @@ import io.matheusms.lastro.domain.port.TradeRepository;
 import io.matheusms.lastro.domain.port.TransferRepository;
 import java.math.BigDecimal;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
@@ -106,6 +107,7 @@ class ImportServiceTest {
     private final Map<String, Asset> catalog = new HashMap<>();
     private final Set<String> importedKeys = new HashSet<>();
     private final AtomicLong ids = new AtomicLong(100);
+    private final RecordingNotifier notifier = new RecordingNotifier();
     private ImportService service;
 
     @BeforeEach
@@ -114,7 +116,7 @@ class ImportServiceTest {
         var positions = new PositionService(assets, loader, Clock.systemUTC());
         service = new ImportService(List.of(b3, binance), assets, institutions, trades, distributions,
                 corporateActions, batches, fixedIncomeTerms, loader, positions,
-                new EntryValidator(assets, institutions, loader, positions),
+                new EntryValidator(assets, institutions, loader, positions), notifier,
                 Clock.fixed(Instant.parse("2026-11-24T12:00:00Z"), ZoneOffset.UTC));
 
         given(institutions.findById(BROKER_ID)).willReturn(Optional.of(new Institution(BROKER_ID, "Broker",
@@ -285,6 +287,30 @@ class ImportServiceTest {
     void shouldRejectAnInstitutionOfTheWrongType() {
         assertThatThrownBy(() -> service.importFile(USER_ID, EntrySource.BINANCE_CSV, BROKER_ID, "binance.csv",
                 new byte[] {1})).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void shouldNotifyWhatAFinishedImportRecorded() {
+        b3.returns(buy(2, DAY_1, MGLU3, "100", "6.86"), dividend(3, DAY_2, MGLU3, "100", "3.05"),
+                sell(4, DAY_2, MGLU3, "500", "7.00"));
+
+        importB3();
+
+        // The clock is fixed, so the import takes no time
+        assertThat(notifier.sent()).containsExactly(new Notification.ImportCompleted(EntrySource.B3_IMPORT,
+                "b3.xlsx", ImportStatus.COMPLETED_WITH_ISSUES, 2, 0, 1, Duration.ZERO));
+    }
+
+    @Test
+    void shouldNotifyAFailedImportAndStillFail() {
+        assertThatThrownBy(() -> service.importFile(USER_ID, EntrySource.BINANCE_CSV, BROKER_ID, "binance.csv",
+                new byte[] {1})).isInstanceOf(IllegalArgumentException.class);
+
+        assertThat(notifier.sent()).singleElement().isInstanceOfSatisfying(Notification.ImportFailed.class, failed -> {
+            assertThat(failed.source()).isEqualTo(EntrySource.BINANCE_CSV);
+            assertThat(failed.fileName()).isEqualTo("binance.csv");
+            assertThat(failed.reason()).contains("cannot be imported");
+        });
     }
 
     private ImportService.ImportResult importB3() {

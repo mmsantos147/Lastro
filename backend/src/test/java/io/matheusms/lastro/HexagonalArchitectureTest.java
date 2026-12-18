@@ -36,6 +36,7 @@ class HexagonalArchitectureTest {
             .adapter("indicator", "..adapter.out.indicator..")
             .adapter("b3import", "..adapter.out.b3import..")
             .adapter("binance", "..adapter.out.binance..")
+            .adapter("notification", "..adapter.out.notification..")
             .withOptionalLayers(true)
             // config is the wiring layer and may depend on every other layer (ADR 0001)
             .ignoreDependency(resideInAPackage("..config.."), alwaysTrue());

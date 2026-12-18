@@ -21,6 +21,7 @@ services:
       LASTRO_MCP_USERNAME: ${LASTRO_MCP_USERNAME:-}
       BRAPI_TOKEN: ${BRAPI_TOKEN:-}
       BRAPI_MAX_RANGE: ${BRAPI_MAX_RANGE:-3mo}
+      LASTRO_DISCORD_WEBHOOK_URL: ${LASTRO_DISCORD_WEBHOOK_URL:-}
     expose:
       - "8080"
     networks:

@@ -34,11 +34,31 @@ class AnalysisServiceTest {
     @Mock
     private ContributionSuggestionRepository suggestions;
 
+    private final RecordingNotifier notifier = new RecordingNotifier();
     private AnalysisService service;
 
     @BeforeEach
     void setUp() {
-        service = new AnalysisService(analyses, suggestions, Clock.fixed(NOW, ZoneOffset.UTC));
+        service = new AnalysisService(analyses, suggestions, notifier, Clock.fixed(NOW, ZoneOffset.UTC));
+    }
+
+    @Test
+    void shouldNotifyTheSavedAnalysis() {
+        savesWithId();
+        given(suggestions.findById(7L)).willReturn(Optional.of(suggestion(USER_ID, NOW)));
+
+        service.save(USER_ID, "Aporte de dezembro", "Texto", Money.brl("1000"), 7L);
+
+        assertThat(notifier.sent()).containsExactly(
+                new Notification.AnalysisSaved(10L, "Aporte de dezembro", Money.brl("1000"), true));
+    }
+
+    @Test
+    void shouldNotNotifyAnAnalysisThatWasNotSaved() {
+        assertThatThrownBy(() -> service.save(USER_ID, "", "Texto", null, null))
+                .isInstanceOf(IllegalArgumentException.class);
+
+        assertThat(notifier.sent()).isEmpty();
     }
 
     @Test

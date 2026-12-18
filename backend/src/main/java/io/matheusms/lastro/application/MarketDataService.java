@@ -16,7 +16,10 @@ import java.time.Clock;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.slf4j.Logger;
@@ -36,6 +39,8 @@ public class MarketDataService {
     private static final int DEFAULT_HISTORY_DAYS = 400;
     /** Benchmarks need a value on or before the first day of the portfolio (weekends, holidays). */
     private static final int BENCHMARK_MARGIN_DAYS = 10;
+    /** Refreshes in a row an item must fail before the owner is notified. */
+    static final int FAILURE_ALERT_THRESHOLD = 2;
 
     private final AssetRepository assets;
     private final TradeRepository trades;
@@ -44,13 +49,18 @@ public class MarketDataService {
     private final List<QuoteProvider> quoteProviders;
     private final List<EconomicIndicatorProvider> indicatorProviders;
     private final FixedIncomeService fixedIncome;
+    private final Notifier notifier;
     private final Clock clock;
     private final AtomicBoolean refreshing = new AtomicBoolean();
+    /** Refreshes in a row each item failed; only touched while {@link #refreshing} is held. */
+    private final Map<String, Integer> consecutiveFailures = new HashMap<>();
 
     MarketDataService(AssetRepository assets, TradeRepository trades, QuoteRepository quotes,
             EconomicIndicatorRepository indicators, List<QuoteProvider> quoteProviders,
-            List<EconomicIndicatorProvider> indicatorProviders, FixedIncomeService fixedIncome, Clock clock) {
+            List<EconomicIndicatorProvider> indicatorProviders, FixedIncomeService fixedIncome, Notifier notifier,
+            Clock clock) {
         this.fixedIncome = fixedIncome;
+        this.notifier = notifier;
         this.assets = assets;
         this.trades = trades;
         this.quotes = quotes;
@@ -76,9 +86,29 @@ public class MarketDataService {
             quoteCount += fixedIncome.refreshCurves(failures);
             log.info("Market data refreshed: {} quotes, {} indicator values, {} failures",
                     quoteCount, indicatorCount, failures.size());
+            alertRepeatedFailures(failures);
             return new RefreshResult(quoteCount, indicatorCount, failures);
         } finally {
             refreshing.set(false);
+        }
+    }
+
+    /**
+     * A single failure is usually a hiccup of the source (refreshes run twice a day and fill the gap later); the
+     * owner is told once an item fails {@link #FAILURE_ALERT_THRESHOLD} refreshes in a row, and not again until it
+     * recovers and fails again. The counts live in memory: a restart starts them over, which is fine for an alert.
+     */
+    private void alertRepeatedFailures(List<String> failures) {
+        var failed = new LinkedHashSet<>(failures);
+        consecutiveFailures.keySet().retainAll(failed);
+        var reached = new ArrayList<String>();
+        for (String item : failed) {
+            if (consecutiveFailures.merge(item, 1, Integer::sum) == FAILURE_ALERT_THRESHOLD) {
+                reached.add(item);
+            }
+        }
+        if (!reached.isEmpty()) {
+            notifier.notify(new Notification.MarketDataFailing(reached, FAILURE_ALERT_THRESHOLD));
         }
     }
 
